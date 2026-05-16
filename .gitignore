@@ -24,3 +24,4 @@ dist-ssr
 *.sln
 *.sw?
 config.bat
+.env
