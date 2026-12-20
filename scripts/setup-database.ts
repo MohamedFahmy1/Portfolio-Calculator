@@ -20,8 +20,8 @@ async function main() {
     if (!await findOwnerId()) {
       const password = await readPassword("New owner password", "PORTFOLIO_OWNER_PASSWORD");
       const confirmation = await readPassword("Confirm owner password", "PORTFOLIO_OWNER_PASSWORD");
-      if (password !== confirmation || password.length < 12) {
-        throw new Error("Use matching passwords with at least 12 characters.");
+      if (password !== confirmation || password.length < 10) {
+        throw new Error("Use matching passwords with at least 10 characters.");
       }
 
       await setupAuth.api.signUpEmail({

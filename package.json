@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "preview": "next start --hostname localhost --port 4173",
     "db:setup": "tsx scripts/setup-database.ts",
+    "db:reset-password": "tsx scripts/reset-password.ts",
     "db:import": "tsx scripts/import-portfolio.ts"
   },
   "dependencies": {

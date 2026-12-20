@@ -13,7 +13,7 @@ export function createAuth(allowOwnerSetup = false) {
     emailAndPassword: {
       enabled: true,
       disableSignUp: !allowOwnerSetup,
-      minPasswordLength: 12,
+      minPasswordLength: 10,
     },
     rateLimit: {
       enabled: true,
