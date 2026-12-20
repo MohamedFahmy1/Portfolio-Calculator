@@ -914,10 +914,23 @@ function App() {
                                 />
                               </svg>
                             </button>
+
+                            <button
+                              type="button"
+                              className="icon-button"
+                              onClick={() => deleteCashEntry(entry.id)}
+                              aria-label={`Delete cash line ${index + 1}`}>
+                              <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path
+                                  d="M9 3h6l1 2h4v2H4V5h4l1-2Zm1 7h2v7h-2v-7Zm4 0h2v7h-2v-7ZM7 10h2v7H7v-7Zm1 10h8a2 2 0 0 0 2-2V8H6v10a2 2 0 0 0 2 2Z"
+                                  fill="currentColor"
+                                />
+                              </svg>
+                            </button>
                           </div>
                         </div>
 
-                        <label className="input-field cash-entry-note" style={{ width: 200 }}>
+                        <label className="input-field">
                           <span>{`Note ${index + 1}`}</span>
                           <div className="input-shell">
                             <input
@@ -934,21 +947,7 @@ function App() {
                           suffix="EGP"
                           value={entry.amount}
                           onChange={(value) => updateCashEntry(entry.id, "amount", value)}
-                          style={{ flex: 1 }}
                         />
-
-                        <button
-                          type="button"
-                          className="icon-button"
-                          onClick={() => deleteCashEntry(entry.id)}
-                          aria-label={`Delete cash line ${index + 1}`}>
-                          <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path
-                              d="M9 3h6l1 2h4v2H4V5h4l1-2Zm1 7h2v7h-2v-7Zm4 0h2v7h-2v-7ZM7 10h2v7H7v-7Zm1 10h8a2 2 0 0 0 2-2V8H6v10a2 2 0 0 0 2 2Z"
-                              fill="currentColor"
-                            />
-                          </svg>
-                        </button>
                       </div>
                     ))
                   ) : (
