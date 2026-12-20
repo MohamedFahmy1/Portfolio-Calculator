@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { eq, sql } from "drizzle-orm";
 import type { PortfolioFields, PortfolioSnapshot } from "../portfolio";
 import { sanitizePortfolio } from "../portfolio";
-import { getDatabase } from "./database";
+import { getDb } from "./database";
+import { portfolioSnapshot } from "./schema";
 
 const cashEntrySchema = z.object({
   id: z.string(),
@@ -32,18 +34,18 @@ const importSchema = z.object({
 
 type SnapshotRow = {
   payload: PortfolioFields;
-  saved_at: Date | null;
+  savedAt: Date | null;
 };
 
 function toSnapshot(row: SnapshotRow): PortfolioSnapshot {
   return {
     values: portfolioFieldsSchema.parse(row.payload),
-    updatedAt: row.saved_at?.toISOString() ?? null,
+    updatedAt: row.savedAt?.toISOString() ?? null,
   };
 }
 
 export async function preparePortfolioTable() {
-  await getDatabase().query(`
+  await getDb().execute(sql`
     CREATE TABLE IF NOT EXISTS portfolio_snapshot (
       owner_id text PRIMARY KEY REFERENCES "user" (id),
       payload jsonb NOT NULL,
@@ -53,32 +55,35 @@ export async function preparePortfolioTable() {
 }
 
 export async function getPortfolio(ownerId: string) {
-  const { rows: [row] } = await getDatabase().query<SnapshotRow>(
-    "SELECT payload, saved_at FROM portfolio_snapshot WHERE owner_id = $1",
-    [ownerId],
-  );
+  const [row] = await getDb()
+    .select({ payload: portfolioSnapshot.payload, savedAt: portfolioSnapshot.savedAt })
+    .from(portfolioSnapshot)
+    .where(eq(portfolioSnapshot.ownerId, ownerId));
   return row ? toSnapshot(row) : null;
 }
 
 export async function savePortfolio(ownerId: string, values: PortfolioFields) {
-  const { rows: [row] } = await getDatabase().query<SnapshotRow>(
-    `INSERT INTO portfolio_snapshot (owner_id, payload, saved_at)
-     VALUES ($1, $2::jsonb, CURRENT_TIMESTAMP)
-     ON CONFLICT (owner_id) DO UPDATE
-     SET payload = EXCLUDED.payload, saved_at = EXCLUDED.saved_at
-     RETURNING payload, saved_at`,
-    [ownerId, JSON.stringify(values)],
-  );
+  const [row] = await getDb()
+    .insert(portfolioSnapshot)
+    .values({ ownerId, payload: values, savedAt: new Date() })
+    .onConflictDoUpdate({
+      target: portfolioSnapshot.ownerId,
+      set: { payload: values, savedAt: new Date() },
+    })
+    .returning({ payload: portfolioSnapshot.payload, savedAt: portfolioSnapshot.savedAt });
   return toSnapshot(row);
 }
 
 export async function importPortfolio(ownerId: string, input: unknown) {
   const { values, updatedAt } = importSchema.parse(input);
-  const { rowCount } = await getDatabase().query(
-    `INSERT INTO portfolio_snapshot (owner_id, payload, saved_at)
-     VALUES ($1, $2::jsonb, $3)
-     ON CONFLICT (owner_id) DO NOTHING`,
-    [ownerId, JSON.stringify(sanitizePortfolio(values)), updatedAt ?? null],
-  );
-  return rowCount === 1;
+  const rows = await getDb()
+    .insert(portfolioSnapshot)
+    .values({
+      ownerId,
+      payload: sanitizePortfolio(values),
+      savedAt: updatedAt ? new Date(updatedAt) : null,
+    })
+    .onConflictDoNothing()
+    .returning();
+  return rows.length === 1;
 }

@@ -1,5 +1,7 @@
 import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { requireDatabaseUrl, requireOwnerEmail } from "./config";
+import * as schema from "./schema";
 
 let pool: Pool | undefined;
 
@@ -15,6 +17,12 @@ export function getDatabase() {
   }
 
   return pool;
+}
+
+let db: ReturnType<typeof drizzle<typeof schema>> | undefined;
+
+export function getDb() {
+  return (db ??= drizzle(getDatabase(), { schema }));
 }
 
 export async function findOwnerId() {
