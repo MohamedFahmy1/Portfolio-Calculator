@@ -1,36 +1,11 @@
-import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
-import type { User } from "firebase/auth";
-import {
-  browserLocalPersistence,
-  onAuthStateChanged,
-  setPersistence,
-  signInWithEmailAndPassword,
-  signOut as firebaseSignOut,
-} from "firebase/auth";
-import { getDoc, setDoc } from "firebase/firestore";
-import { auth, portfolioDocRef } from "./firebase";
+"use client";
 
-type CashEntry = {
-  id: string;
-  note: string;
-  amount: string;
-};
-
-type PortfolioFields = {
-  usdAmount: string;
-  usdRate: string;
-  goldGrams: string;
-  goldPricePerGram: string;
-  stocksValue: string;
-  cashEntries: CashEntry[];
-  bankCertificates: string;
-};
-
-type PortfolioSnapshot = {
-  values: PortfolioFields;
-  updatedAt: string | null;
-};
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { saveSnapshot } from "./app/portfolio-actions";
+import { createCashEntry, sanitizeCashEntries, sanitizePortfolio } from "./portfolio";
+import type { CashEntry, PortfolioFields, PortfolioSnapshot } from "./portfolio";
 
 type HoldingTone = "dollar" | "gold" | "stocks" | "cash" | "certificate";
 
@@ -39,18 +14,6 @@ type HoldingSummary = {
   label: string;
   note: string;
   value: number;
-};
-
-const allowedEmail = "engmohamedmahmoud1997@gmail.com";
-
-const defaultPortfolio: PortfolioFields = {
-  usdAmount: "",
-  usdRate: "",
-  goldGrams: "",
-  goldPricePerGram: "",
-  stocksValue: "",
-  cashEntries: [],
-  bankCertificates: "",
 };
 
 const currencyFormatter = new Intl.NumberFormat("en-EG", {
@@ -67,82 +30,6 @@ const dateFormatter = new Intl.DateTimeFormat("en-EG", {
   dateStyle: "medium",
   timeStyle: "short",
 });
-
-function sanitizeField(value: unknown) {
-  return typeof value === "string" ? value : "";
-}
-
-function createCashEntry(): CashEntry {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return {
-      id: crypto.randomUUID(),
-      note: "",
-      amount: "",
-    };
-  }
-
-  return {
-    id: `cash-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-    note: "",
-    amount: "",
-  };
-}
-
-function sanitizeCashEntry(value: unknown): CashEntry | null {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const entry = value as Partial<CashEntry>;
-
-  return {
-    id: sanitizeField(entry.id) || createCashEntry().id,
-    note: sanitizeField(entry.note),
-    amount: sanitizeField(entry.amount),
-  };
-}
-
-function hasCashEntryContent(entry: CashEntry) {
-  return entry.note.trim() !== "" || entry.amount.trim() !== "";
-}
-
-function sanitizeCashEntries(value: unknown, keepEmpty: boolean) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value
-    .map((entry) => sanitizeCashEntry(entry))
-    .filter((entry): entry is CashEntry => entry !== null)
-    .filter((entry) => keepEmpty || hasCashEntryContent(entry));
-}
-
-function sanitizePortfolio(
-  values?: (Partial<PortfolioFields> & { cash?: unknown }) | null,
-  keepEmptyCashEntries = true,
-): PortfolioFields {
-  const legacyCash = sanitizeField(values?.cash);
-  const cashEntries = Array.isArray(values?.cashEntries)
-    ? sanitizeCashEntries(values?.cashEntries, keepEmptyCashEntries)
-    : legacyCash.trim()
-      ? [
-          {
-            ...createCashEntry(),
-            amount: legacyCash,
-          },
-        ]
-      : [];
-
-  return {
-    usdAmount: sanitizeField(values?.usdAmount),
-    usdRate: sanitizeField(values?.usdRate),
-    goldGrams: sanitizeField(values?.goldGrams),
-    goldPricePerGram: sanitizeField(values?.goldPricePerGram),
-    stocksValue: sanitizeField(values?.stocksValue),
-    cashEntries,
-    bankCertificates: sanitizeField(values?.bankCertificates),
-  };
-}
 
 function parseAmount(value: string) {
   const normalized = value.replace(/,/g, "").trim();
@@ -173,26 +60,6 @@ function formatSavedAt(value: string | null) {
   }
 
   return dateFormatter.format(new Date(value));
-}
-
-function normalizeEmail(value: string) {
-  return value.trim().toLowerCase();
-}
-
-function getAuthErrorMessage(code: string | undefined) {
-  switch (code) {
-    case "auth/configuration-not-found":
-      return "Firebase Authentication is not initialized yet. Open Firebase Console, go to Authentication, click Get started, then enable Email/Password.";
-    case "auth/invalid-email":
-      return "Enter a valid email address.";
-    case "auth/invalid-credential":
-    case "auth/invalid-login-credentials":
-      return "The email or password is incorrect.";
-    case "auth/too-many-requests":
-      return "Too many login attempts. Wait a bit, then try again.";
-    default:
-      return "Could not sign in right now.";
-  }
 }
 
 function hasUnsavedChanges(draft: PortfolioFields, saved: PortfolioFields) {
@@ -364,25 +231,46 @@ function HoldingCard({ tone, title, hint, total, totalLabel, badge, delay, child
   );
 }
 
-type AuthScreenProps = {
-  email: string;
-  password: string;
-  error: string | null;
-  isSubmitting: boolean;
-  onEmailChange: (value: string) => void;
-  onPasswordChange: (value: string) => void;
-  onSubmit: () => void;
-};
+function AuthScreen() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-function AuthScreen({
-  email,
-  password,
-  error,
-  isSubmitting,
-  onEmailChange,
-  onPasswordChange,
-  onSubmit,
-}: AuthScreenProps) {
+  const handleSignIn = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+      });
+
+      if (response.status === 429) {
+        setError("Too many login attempts. Wait a bit, then try again.");
+      } else if (response.status >= 500) {
+        setError("Could not sign in right now.");
+      } else if (!response.ok) {
+        setError("The email or password is incorrect.");
+      } else {
+        setPassword("");
+        router.refresh();
+      }
+    } catch {
+      setError("Could not sign in right now.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <div className="app-shell auth-shell">
       <section className="auth-hero panel panel--transparent">
@@ -390,12 +278,10 @@ function AuthScreen({
           <p className="hero-copy__eyebrow">Private access</p>
           <h1>Open the portfolio with the owner account only.</h1>
           <p className="hero-copy__text">
-            This portfolio now uses Firebase sign-in before loading the Firestore snapshot. Only the configured owner
-            email is allowed to continue.
+            Only the configured owner can sign in and access the saved portfolio.
           </p>
 
           <div className="auth-hero__meta">
-            <span className="status-chip status-chip--saved">Firebase client ready</span>
             <span className="status-chip status-chip--neutral">Private owner access only</span>
           </div>
         </div>
@@ -405,7 +291,7 @@ function AuthScreen({
           <h2>Owner login</h2>
           <p className="auth-card__text">Enter the private credentials to load and edit the shared portfolio.</p>
 
-          <div className="auth-form">
+          <form className="auth-form" onSubmit={(event) => void handleSignIn(event)}>
             <label className="input-field">
               <span>Email</span>
               <div className="input-shell">
@@ -414,7 +300,8 @@ function AuthScreen({
                   autoComplete="email"
                   placeholder="name@example.com"
                   value={email}
-                  onChange={(event) => onEmailChange(event.target.value)}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
                 />
               </div>
             </label>
@@ -427,48 +314,48 @@ function AuthScreen({
                   autoComplete="current-password"
                   placeholder="Enter password"
                   value={password}
-                  onChange={(event) => onPasswordChange(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      onSubmit();
-                    }
-                  }}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
                 />
               </div>
             </label>
 
-            {error ? <div className="auth-error">{error}</div> : null}
+            {error ? <div className="auth-error" role="alert">{error}</div> : null}
 
             <button
-              type="button"
+              type="submit"
               className="button button--primary auth-submit"
-              onClick={onSubmit}
               disabled={isSubmitting}>
               {isSubmitting ? "Signing in..." : "Sign in"}
             </button>
-          </div>
+          </form>
         </div>
       </section>
     </div>
   );
 }
 
-const initialSnapshot: PortfolioSnapshot = {
-  values: defaultPortfolio,
+const emptySnapshot: PortfolioSnapshot = {
+  values: sanitizePortfolio(),
   updatedAt: null,
 };
 
-function App() {
-  const [savedSnapshot, setSavedSnapshot] = useState<PortfolioSnapshot>(initialSnapshot);
-  const [draftValues, setDraftValues] = useState<PortfolioFields>(initialSnapshot.values);
-  const [isEditing, setIsEditing] = useState(false);
-  const [authUser, setAuthUser] = useState<User | null>();
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [isSigningIn, setIsSigningIn] = useState(false);
-  const [isHydrating, setIsHydrating] = useState(true);
+type AppProps = {
+  signedIn: boolean;
+  snapshot: PortfolioSnapshot | null;
+};
+
+function App({ signedIn, snapshot }: AppProps) {
+  return signedIn ? <Portfolio snapshot={snapshot} /> : <AuthScreen />;
+}
+
+function Portfolio({ snapshot }: { snapshot: PortfolioSnapshot | null }) {
+  const router = useRouter();
+  const [savedSnapshot, setSavedSnapshot] = useState(snapshot ?? emptySnapshot);
+  const [draftValues, setDraftValues] = useState((snapshot ?? emptySnapshot).values);
+  const [isEditing, setIsEditing] = useState(snapshot === null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const activeValues = isEditing ? draftValues : savedSnapshot.values;
@@ -476,83 +363,6 @@ function App() {
   const unsavedChanges = hasUnsavedChanges(draftValues, savedSnapshot.values);
   const totalValue = activePortfolio.total;
   const totalHoldings = activePortfolio.total || 1;
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user && normalizeEmail(user.email ?? "") !== allowedEmail) {
-        void firebaseSignOut(auth);
-        setAuthUser(null);
-        setAuthError("This account is not allowed to access the portfolio.");
-        return;
-      }
-
-      setAuthUser(user);
-      if (user) {
-        setAuthError(null);
-      }
-
-      if (!user) {
-        setIsHydrating(false);
-        setSavedSnapshot(initialSnapshot);
-        setDraftValues(initialSnapshot.values);
-        setIsEditing(false);
-        setSyncError(null);
-      }
-    });
-
-    return unsubscribe;
-  }, []);
-
-  useEffect(() => {
-    if (!authUser) {
-      return;
-    }
-
-    let isCancelled = false;
-
-    const hydratePortfolio = async () => {
-      setIsHydrating(true);
-      setSyncError(null);
-
-      try {
-        const snapshot = await getDoc(portfolioDocRef);
-
-        if (isCancelled) {
-          return;
-        }
-
-        if (!snapshot.exists()) {
-          setSavedSnapshot(initialSnapshot);
-          setDraftValues(initialSnapshot.values);
-          setIsEditing(true);
-          return;
-        }
-
-        const remoteSnapshot = snapshot.data() as Partial<PortfolioSnapshot>;
-        const normalizedSnapshot: PortfolioSnapshot = {
-          values: sanitizePortfolio(remoteSnapshot.values),
-          updatedAt: typeof remoteSnapshot.updatedAt === "string" ? remoteSnapshot.updatedAt : null,
-        };
-
-        setSavedSnapshot(normalizedSnapshot);
-        setDraftValues(normalizedSnapshot.values);
-      } catch {
-        if (!isCancelled) {
-          setSyncError("Could not load the portfolio from Firestore.");
-        }
-      } finally {
-        if (!isCancelled) {
-          setIsHydrating(false);
-        }
-      }
-    };
-
-    void hydratePortfolio();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [authUser]);
 
   const updateField = (field: keyof PortfolioFields, value: string) => {
     setDraftValues((current) => ({
@@ -617,85 +427,53 @@ function App() {
     setIsEditing(false);
   };
 
-  const handleSave = () => {
-    const snapshot: PortfolioSnapshot = {
-      values: sanitizePortfolio(draftValues, false),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const persistPortfolio = async () => {
-      setIsSaving(true);
-      setSyncError(null);
-
-      try {
-        await setDoc(portfolioDocRef, snapshot);
-        setSavedSnapshot(snapshot);
-        setDraftValues(snapshot.values);
-        setIsEditing(false);
-      } catch {
-        setSyncError("Could not save the portfolio to Firestore.");
-      } finally {
-        setIsSaving(false);
-      }
-    };
-
-    void persistPortfolio();
-  };
-
-  const handleSignIn = async () => {
-    const normalizedEmail = normalizeEmail(authEmail);
-
-    if (normalizedEmail !== allowedEmail) {
-      setAuthError("This account is not allowed to access the portfolio.");
-      return;
-    }
-
-    setIsSigningIn(true);
-    setAuthError(null);
+  const handleSave = async () => {
+    setIsSaving(true);
+    setSyncError(null);
 
     try {
-      await setPersistence(auth, browserLocalPersistence);
-      await signInWithEmailAndPassword(auth, normalizedEmail, authPassword);
-      setAuthPassword("");
-    } catch (error) {
-      const authCode = typeof error === "object" && error !== null && "code" in error ? String(error.code) : undefined;
-      setAuthError(getAuthErrorMessage(authCode));
+      const result = await saveSnapshot(sanitizePortfolio(draftValues, false));
+      if (result.error !== undefined) {
+        setSyncError(result.error);
+        return;
+      }
+
+      setSavedSnapshot(result.snapshot);
+      setDraftValues(result.snapshot.values);
+      setIsEditing(false);
+    } catch {
+      setSyncError("Could not save the portfolio to PostgreSQL.");
     } finally {
-      setIsSigningIn(false);
+      setIsSaving(false);
     }
   };
 
   const handleSignOut = async () => {
-    await firebaseSignOut(auth);
+    setIsSigningOut(true);
+    setSyncError(null);
+
+    try {
+      const response = await fetch("/api/auth/sign-out", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+
+      if (!response.ok) {
+        throw new Error("Sign-out failed");
+      }
+
+      router.refresh();
+    } catch {
+      setSyncError("Could not sign out. Try again.");
+    } finally {
+      setIsSigningOut(false);
+    }
   };
 
   const largestHoldingShare = activePortfolio.largestHolding
     ? (activePortfolio.largestHolding.value / totalHoldings) * 100
     : 0;
-
-  if (authUser === undefined) {
-    return (
-      <main className="app-shell auth-shell">
-        <p className="status-chip status-chip--neutral" role="status">
-          Checking session…
-        </p>
-      </main>
-    );
-  }
-
-  if (authUser === null) {
-    return (
-      <AuthScreen
-        email={authEmail}
-        password={authPassword}
-        error={authError}
-        isSubmitting={isSigningIn}
-        onEmailChange={setAuthEmail}
-        onPasswordChange={setAuthPassword}
-        onSubmit={handleSignIn}
-      />
-    );
-  }
 
   return (
     <div className="app-shell">
@@ -705,8 +483,7 @@ function App() {
           <h1>Read every asset through one EGP lens.</h1>
           <p className="hero-copy__text">
             Dollar and gold positions are converted live into Egyptian pounds, while stocks, cash entries, and bank
-            certificates stay as direct EGP inputs. The saved snapshot now lives in Firestore, so the same data is
-            available across browsers and on mobile.
+            certificates stay as direct EGP inputs. Your saved snapshot is available across browsers and on mobile.
           </p>
 
           <div className="hero-copy__actions">
@@ -718,27 +495,28 @@ function App() {
                 <button
                   type="button"
                   className="button button--primary"
-                  onClick={handleSave}
-                  disabled={!unsavedChanges || isSaving || isHydrating}>
+                  onClick={() => void handleSave()}
+                  disabled={!unsavedChanges || isSaving || isSigningOut}>
                   {isSaving ? "Saving..." : "Save snapshot"}
                 </button>
               </>
             ) : (
-              <button type="button" className="button button--primary" onClick={handleEdit} disabled={isHydrating}>
+              <button type="button" className="button button--primary" onClick={handleEdit}>
                 Edit portfolio
               </button>
             )}
-            <button type="button" className="button button--ghost" onClick={() => void handleSignOut()}>
-              Sign out
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => void handleSignOut()}
+              disabled={isSigningOut || isSaving}>
+              {isSigningOut ? "Signing out..." : "Sign out"}
             </button>
           </div>
 
           <div className="hero-copy__status">
             <span className={`status-chip ${isEditing ? "status-chip--editing" : "status-chip--saved"}`}>
               {isEditing ? "Editing draft" : "Viewing saved snapshot"}
-            </span>
-            <span className="status-chip status-chip--neutral">
-              {isHydrating ? "Loading from Firestore" : "Synced with Cloud Firestore"}
             </span>
             <span className="status-chip status-chip--saved">Authenticated session</span>
             {syncError ? <span className="status-chip status-chip--error">{syncError}</span> : null}

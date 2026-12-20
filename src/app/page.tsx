@@ -1,10 +1,36 @@
-"use client";
+import { readServerConfig } from "../server/config";
+import { getPortfolio } from "../server/portfolio-store";
+import { getOwnerSession } from "../server/session";
+import PortfolioClient from "./portfolio-client";
 
-import dynamic from "next/dynamic";
+export const dynamic = "force-dynamic";
 
-// Firebase Auth uses the browser's persisted session.
-const PortfolioCalculator = dynamic(() => import("../App"), { ssr: false });
+export default async function Home() {
+  if (!readServerConfig()) {
+    return (
+      <main className="app-shell auth-shell">
+        <p className="status-chip status-chip--neutral">Configure PostgreSQL and the owner login to continue.</p>
+      </main>
+    );
+  }
 
-export default function Home() {
-  return <PortfolioCalculator />;
+  const portfolio = await getOwnerSession()
+    .then(async (session) => ({
+      signedIn: session !== null,
+      snapshot: session ? await getPortfolio(session.user.id) : null,
+    }))
+    .catch(() => {
+      console.error("Could not load the portfolio page.");
+      return null;
+    });
+
+  if (!portfolio) {
+    return (
+      <main className="app-shell auth-shell">
+        <p className="status-chip status-chip--error" role="alert">The portfolio is temporarily unavailable.</p>
+      </main>
+    );
+  }
+
+  return <PortfolioClient {...portfolio} />;
 }
