@@ -10,7 +10,6 @@ import {
 } from "firebase/auth";
 import { getDoc, setDoc } from "firebase/firestore";
 import { auth, portfolioDocRef } from "./firebase";
-import "./App.css";
 
 type CashEntry = {
   id: string;
@@ -370,7 +369,6 @@ type AuthScreenProps = {
   password: string;
   error: string | null;
   isSubmitting: boolean;
-  isAuthReady: boolean;
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onSubmit: () => void;
@@ -381,7 +379,6 @@ function AuthScreen({
   password,
   error,
   isSubmitting,
-  isAuthReady,
   onEmailChange,
   onPasswordChange,
   onSubmit,
@@ -398,9 +395,7 @@ function AuthScreen({
           </p>
 
           <div className="auth-hero__meta">
-            <span className="status-chip status-chip--saved">
-              {isAuthReady ? "Firebase client ready" : "Checking auth session"}
-            </span>
+            <span className="status-chip status-chip--saved">Firebase client ready</span>
             <span className="status-chip status-chip--neutral">Private owner access only</span>
           </div>
         </div>
@@ -448,7 +443,7 @@ function AuthScreen({
               type="button"
               className="button button--primary auth-submit"
               onClick={onSubmit}
-              disabled={isSubmitting || !isAuthReady}>
+              disabled={isSubmitting}>
               {isSubmitting ? "Signing in..." : "Sign in"}
             </button>
           </div>
@@ -467,8 +462,7 @@ function App() {
   const [savedSnapshot, setSavedSnapshot] = useState<PortfolioSnapshot>(initialSnapshot);
   const [draftValues, setDraftValues] = useState<PortfolioFields>(initialSnapshot.values);
   const [isEditing, setIsEditing] = useState(false);
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>();
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
@@ -489,12 +483,10 @@ function App() {
         void firebaseSignOut(auth);
         setAuthUser(null);
         setAuthError("This account is not allowed to access the portfolio.");
-        setIsAuthReady(true);
         return;
       }
 
       setAuthUser(user);
-      setIsAuthReady(true);
       if (user) {
         setAuthError(null);
       }
@@ -681,14 +673,23 @@ function App() {
     ? (activePortfolio.largestHolding.value / totalHoldings) * 100
     : 0;
 
-  if (!isAuthReady || !authUser) {
+  if (authUser === undefined) {
+    return (
+      <main className="app-shell auth-shell">
+        <p className="status-chip status-chip--neutral" role="status">
+          Checking session…
+        </p>
+      </main>
+    );
+  }
+
+  if (authUser === null) {
     return (
       <AuthScreen
         email={authEmail}
         password={authPassword}
         error={authError}
         isSubmitting={isSigningIn}
-        isAuthReady={isAuthReady}
         onEmailChange={setAuthEmail}
         onPasswordChange={setAuthPassword}
         onSubmit={handleSignIn}
