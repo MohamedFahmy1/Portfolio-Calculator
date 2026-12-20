@@ -3,12 +3,11 @@ import nextEnv from "@next/env";
 import { ZodError } from "zod";
 import { findOwnerId, getDatabase } from "../src/server/database";
 import { getPortfolio, importPortfolio } from "../src/server/portfolio-store";
-import { readFirestoreSnapshot } from "./read-firestore";
 
 async function main() {
   const [source, ...extra] = process.argv.slice(2);
   if (!source || extra.length) {
-    throw new Error("Use npm run db:import -- --firestore or supply a portfolio JSON file.");
+    throw new Error("Use npm run db:import -- path/to/portfolio.json.");
   }
 
   nextEnv.loadEnvConfig(process.cwd());
@@ -23,9 +22,7 @@ async function main() {
       throw new Error("The owner already has a snapshot in PostgreSQL. Import requires an empty portfolio.");
     }
 
-    const snapshot: unknown = source === "--firestore"
-      ? await readFirestoreSnapshot()
-      : JSON.parse(await readFile(source, "utf8"));
+    const snapshot: unknown = JSON.parse(await readFile(source, "utf8"));
 
     if (!await importPortfolio(ownerId, snapshot)) {
       throw new Error("A portfolio was saved during import. The saved snapshot took precedence.");
@@ -39,7 +36,7 @@ async function main() {
 
 main().catch((error: unknown) => {
   if (error instanceof ZodError || error instanceof SyntaxError) {
-    console.error("The import file or Firestore document does not contain a valid portfolio snapshot.");
+    console.error("The import file does not contain a valid portfolio snapshot.");
   } else {
     console.error(error instanceof Error ? error.message : "Portfolio import failed.");
   }

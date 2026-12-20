@@ -15,15 +15,11 @@ Run `npm run db:setup` to create the tables and owner account, then enter a new 
 
 ## Import the existing portfolio
 
-After creating the owner account and before saving a snapshot, set the original `NEXT_PUBLIC_FIREBASE_PROJECT_ID` and authorize the Google Cloud CLI with a Google account that can read the source Firestore project. Keep the access token in the migration process environment.
+After creating the owner account and before saving a snapshot, import an exported JSON file with `values` and `updatedAt` fields.
 
 ```powershell
-gcloud auth application-default login --scopes=https://www.googleapis.com/auth/cloud-platform --disable-quota-project
-$env:FIRESTORE_MIGRATION_ACCESS_TOKEN = gcloud auth application-default print-access-token
-npm run db:import -- --firestore
+npm run db:import -- path/to/portfolio.json
 ```
-
-To import an exported snapshot with `values` and `updatedAt` fields, run `npm run db:import -- path/to/portfolio.json`.
 
 ## Production build
 
