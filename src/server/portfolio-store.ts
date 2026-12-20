@@ -22,13 +22,7 @@ export const portfolioFieldsSchema = z.object({
 });
 
 const importSchema = z.object({
-  values: portfolioFieldsSchema
-    .partial()
-    .extend({
-      cash: z.string().optional(),
-      cashEntries: z.array(cashEntrySchema.partial()).optional(),
-    })
-    .refine((fields) => Object.keys(fields).length > 0),
+  values: portfolioFieldsSchema,
   updatedAt: z.iso.datetime({ offset: true }).nullish(),
 });
 

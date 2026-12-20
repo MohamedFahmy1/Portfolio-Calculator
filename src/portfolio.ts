@@ -65,15 +65,10 @@ export function sanitizeCashEntries(value: unknown, keepEmpty: boolean) {
 }
 
 export function sanitizePortfolio(
-  values?: (Omit<Partial<PortfolioFields>, "cashEntries"> & { cashEntries?: unknown; cash?: unknown }) | null,
+  values?: Partial<PortfolioFields> | null,
   keepEmptyCashEntries = true,
 ): PortfolioFields {
-  const legacyCash = sanitizeField(values?.cash);
-  const cashEntries = Array.isArray(values?.cashEntries)
-    ? sanitizeCashEntries(values.cashEntries, keepEmptyCashEntries)
-    : legacyCash.trim()
-      ? [{ ...createCashEntry(), amount: legacyCash }]
-      : [];
+  const cashEntries = sanitizeCashEntries(values?.cashEntries, keepEmptyCashEntries);
 
   return {
     usdAmount: sanitizeField(values?.usdAmount),
